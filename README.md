@@ -49,7 +49,7 @@ Having issues? Visit the [Troubleshooting Wiki Page](https://github.com/othermod
 
 2. **Make Your Own**: You can use the provided PCB files to manufacture your own board:
    - Download the design files from the [boards folder](https://github.com/othermod/PSPi-Version-6/tree/main/boards).
-   - Send the files to a PCB manufacturer of your choice. I use [JLCPCB](https://jlcpcb.com/?from=othermod) for every board I sell.
+   - Send the files to a PCB manufacturer of your choice. I use [JLCPCB](https://othermod.com/jlcpcb) for every board I sell.
    - Source the components and assemble the board yourself.
 
    Note: This option requires advanced skills in electronics and soldering.
