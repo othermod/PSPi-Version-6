@@ -9,9 +9,9 @@
 #   make clean
 #
 # Uses docker if installed, otherwise podman; override with CONTAINER_ENGINE.
-# SKIP_IMAGE=1 skips building the container image (CI builds it separately
-# with layer caching). NATIVE=1 builds with the host's own toolchain instead
-# of the container; the container invocation sets it too.
+# SKIP_IMAGE=1 skips building the container image (CI pulls a prebuilt one
+# from GHCR and passes it as IMAGE). NATIVE=1 builds with the host's own
+# toolchain instead of the container; the container invocation sets it too.
 
 BINARIES := gamepad battery rtc firmware troubleshooter
 OVERLAYS := audio lcd pcie

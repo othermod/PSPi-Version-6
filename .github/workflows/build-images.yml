@@ -12,37 +12,15 @@ on:
 
 permissions:
   contents: write
+  # build-components.yml publishes the toolchain image to GHCR
+  packages: write
 
 jobs:
-  build-gamepad:
-    uses: ./.github/workflows/build-gamepad.yml
-
-  build-battery:
-    uses: ./.github/workflows/build-battery.yml
-
-  build-rtc:
-    uses: ./.github/workflows/build-rtc.yml
-
-  build-firmware:
-    uses: ./.github/workflows/build-firmware.yml
-
-  build-atmega:
-    uses: ./.github/workflows/build-atmega.yml
-
-  build-audio:
-    uses: ./.github/workflows/build-audio.yml
-
-  build-lcd:
-    uses: ./.github/workflows/build-lcd.yml
-
-  build-pcie:
-    uses: ./.github/workflows/build-pcie.yml
-
-  build-troubleshooter:
-    uses: ./.github/workflows/build-troubleshooter.yml
+  build-components:
+    uses: ./.github/workflows/build-components.yml
 
   collect-artifacts:
-    needs: [build-gamepad, build-battery, build-rtc, build-firmware, build-atmega, build-audio, build-lcd, build-pcie, build-troubleshooter]
+    needs: [build-components]
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
