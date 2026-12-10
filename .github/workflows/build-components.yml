@@ -1,0 +1,155 @@
+name: Build Components
+
+on:
+  workflow_call:
+  push:
+    paths:
+      - 'rpi/**'
+      - 'atmega/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'Makefile'
+      - '.github/workflows/build-components.yml'
+  pull_request:
+    paths:
+      - 'rpi/**'
+      - 'atmega/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'Makefile'
+      - '.github/workflows/build-components.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # docker/build-push-action v6 uploads a <repo>~<id>.dockerbuild build-record
+  # artifact per build; build-images.yml collects artifacts with
+  # download-artifact pattern '*' and v4 of that action fails to download
+  # them, breaking collect-artifacts
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
+jobs:
+  # Publishes the toolchain image to GHCR, tagged by a hash of the Dockerfile,
+  # so the build jobs pull it instead of each rebuilding it. The tag only
+  # changes when the Dockerfile does; until then every run reuses the same
+  # image. Pull requests can't push packages, so they build it here only to
+  # validate the Dockerfile and warm the layer cache for the build jobs.
+  toolchain:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.ref.outputs.image }}
+      published: ${{ steps.check.outputs.exists == 'true' || (steps.build.outcome == 'success' && github.event_name != 'pull_request') }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Determine image tag
+        id: ref
+        env:
+          DOCKERFILE_HASH: ${{ hashFiles('Dockerfile') }}
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pspi-builder:${DOCKERFILE_HASH:0:16}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Check for published image
+        id: check
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "Using published $IMAGE"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$IMAGE not published yet"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.check.outputs.exists != 'true'
+
+      - name: Build and publish toolchain image
+        id: build
+        if: steps.check.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          tags: ${{ steps.ref.outputs.image }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          push: ${{ github.event_name != 'pull_request' }}
+          cache-from: type=gha
+          # A rejected cache write only means a colder cache next time; it
+          # must not fail the publish
+          cache-to: type=gha,mode=max,ignore-error=true
+
+  build:
+    needs: toolchain
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # target: root Makefile target; artifact: its out/ directory, which is
+        # also the artifact name. build-images.yml downloads every artifact
+        # into drivers-bin/<artifact>/, matching the out/ layout that
+        # scripts/patcher.sh --driver-binaries expects (eg. firmware.sh reads
+        # $DRIVER_BINARIES_DIR/atmega-firmware/firmware.hex)
+        include:
+          - { target: gamepad,        artifact: gamepad }
+          - { target: battery,        artifact: battery }
+          - { target: rtc,            artifact: rtc }
+          - { target: firmware,       artifact: firmware }
+          - { target: troubleshooter, artifact: troubleshooter }
+          - { target: audio,          artifact: audio }
+          - { target: lcd,            artifact: lcd }
+          - { target: pcie,           artifact: pcie }
+          - { target: atmega,         artifact: atmega-firmware }
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        if: needs.toolchain.outputs.published == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Pull toolchain image
+        if: needs.toolchain.outputs.published == 'true'
+        run: docker pull --platform linux/amd64 "${{ needs.toolchain.outputs.image }}"
+
+      # Unpublished image (pull requests): build it locally from the layer
+      # cache the toolchain job just warmed
+      - uses: docker/setup-buildx-action@v3
+        if: needs.toolchain.outputs.published != 'true'
+
+      - name: Build toolchain image
+        if: needs.toolchain.outputs.published != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          tags: ${{ needs.toolchain.outputs.image }}
+          load: true
+          cache-from: type=gha
+
+      - name: Build ${{ matrix.target }}
+        run: make ${{ matrix.target }} SKIP_IMAGE=1 IMAGE="${{ needs.toolchain.outputs.image }}"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: out/${{ matrix.artifact }}/
+          if-no-files-found: error
